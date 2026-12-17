@@ -27,7 +27,8 @@ public IP.
   - any Docker host (Linux, macOS, Windows; amd64 or arm64), or
   - the standalone binary: Linux x64 or arm64 with glibc (Debian, Ubuntu, Fedora, ...; not Alpine),
     or macOS on Apple silicon.
-- About 100 MB of RAM. A 512 MB VPS is enough (without the optional solver).
+- About 100 MB of RAM idle and up to about 200 MB under load; the `docker run` line, the compose file
+  and the unit cap it at 256 MB. A 512 MB VPS is enough (without the optional solver).
 - A public IP address of its own. A residential connection is preferred; datacenter addresses are
   more likely to be challenged by Cloudflare.
 - No inbound ports, no port forwarding.
@@ -91,8 +92,9 @@ journalctl -u rubinot-data-node -f
 ```
 
 The unit runs the node as a throwaway unprivileged user (`DynamicUser=yes`) with a 256 MB memory
-cap. The binary unpacks its TLS library to the temp directory at start; if `/tmp` is mounted
-`noexec`, point `TMPDIR` at an executable directory.
+cap. The binary listens on port 3002 on all interfaces for `/health`; nothing needs to reach it
+from outside, so keep that port closed in your firewall. The binary unpacks its TLS library to the
+temp directory at start; if `/tmp` is mounted `noexec`, point `TMPDIR` at an executable directory.
 
 ### Binary (macOS)
 
@@ -100,6 +102,9 @@ cap. The binary unpacks its TLS library to the temp directory at start; if `/tmp
 tar xzf rubinot-data-node-darwin-arm64.tar.gz
 SERVER_URL=https://<server> NODE_ID=<your-node-id> NODE_TOKEN=<your-node-token> ./rubinot-data-node
 ```
+
+If macOS refuses to open it because it was downloaded with a browser, clear the quarantine flag
+first: `xattr -d com.apple.quarantine rubinot-data-node`.
 
 ## Settings
 
