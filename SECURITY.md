@@ -1,0 +1,10 @@
+# Security
+
+Report a vulnerability in the node, the image or the releases privately to the repository owner
+through GitHub: open a [private security advisory](https://github.com/rubinot-lab/rubinot-data-node/security/advisories/new)
+on this repository. Do not open a public issue for it.
+
+If your node token leaked, stop the node and ask the server owner to revoke the token; they can
+give you a new one.
+
+Only the latest release is supported.

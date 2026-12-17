@@ -1,0 +1,23 @@
+services:
+  node:
+    image: ghcr.io/rubinot-lab/rubinot-data-node:${RUBINOT_DATA_VERSION:?set RUBINOT_DATA_VERSION in .env}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      UPSTREAM_MAX_CONCURRENCY: "2"
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  flaresolverr:
+    profiles: ["solver"]
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: info
+    shm_size: 1gb
+    tmpfs:
+      - /tmp:size=512m

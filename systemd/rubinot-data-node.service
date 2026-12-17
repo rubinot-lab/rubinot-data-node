@@ -1,0 +1,23 @@
+[Unit]
+Description=rubinot-data egress node
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/rubinot-data-node
+EnvironmentFile=/etc/rubinot-data-node.env
+Environment=NODE_OPTIONS=--max-old-space-size=96
+Environment=UPSTREAM_MAX_CONCURRENCY=2
+DynamicUser=yes
+StateDirectory=rubinot-data-node
+WorkingDirectory=/var/lib/rubinot-data-node
+Restart=always
+RestartSec=10
+MemoryMax=256M
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
