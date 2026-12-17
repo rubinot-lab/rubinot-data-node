@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  push:
+    tags: ['*']
+
+permissions:
+  contents: write
+  packages: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_IMAGE_REPO: ghcr.io/rubinot-lab/rubinot-data-node
+  TARGETS: linux-x64 linux-arm64 darwin-arm64
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install oras 1.5.0 (oras-project/setup-oras v2.0.5)
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965
+        with:
+          version: 1.5.0
+      - name: Pull the binaries
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ref="${NODE_IMAGE_REPO}:${GITHUB_REF_NAME}-binaries"
+          mkdir release
+          printf '%s' "$REGISTRY_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin --registry-config "$RUNNER_TEMP/ghcr.json"
+          if ! oras pull --registry-config "$RUNNER_TEMP/ghcr.json" -o release "$ref"; then
+            echo "::error::Could not pull ${ref}. Check that this repository has Read on the package (github.com/orgs/rubinot-lab/packages, rubinot-data-node, Package settings, Manage Actions access) and that the release that pushes ${GITHUB_REF_NAME}-binaries finished, then re-run this workflow."
+            exit 1
+          fi
+      - name: Verify the binaries
+        working-directory: release
+        run: |
+          set -euo pipefail
+          for target in $TARGETS; do
+            grep -q " rubinot-data-node-${target}.tar.gz\$" SHA256SUMS
+          done
+          sha256sum -c SHA256SUMS
+      - name: Create the release
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp ../docker-compose.yml docker-compose.yml
+          cp ../.env.example env.example
+          cp ../systemd/rubinot-data-node.service rubinot-data-node.service
+          sha256sum -- docker-compose.yml env.example rubinot-data-node.service >> SHA256SUMS
+          gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${GITHUB_REF_NAME}" \
+            --notes "Egress node ${GITHUB_REF_NAME}. Image: \`${NODE_IMAGE_REPO}:${GITHUB_REF_NAME}\` (linux/amd64, linux/arm64). Binaries: linux-x64, linux-arm64 (glibc), darwin-arm64. Verify with \`sha256sum --ignore-missing -c SHA256SUMS\`. Setup: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}#readme" \
+            ./*.tar.gz SHA256SUMS docker-compose.yml env.example rubinot-data-node.service
