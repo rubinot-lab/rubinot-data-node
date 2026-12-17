@@ -6,6 +6,8 @@ services:
     environment:
       UPSTREAM_MAX_CONCURRENCY: "2"
     mem_limit: 256m
+    volumes:
+      - node-data:/data
     logging:
       driver: json-file
       options:
@@ -21,3 +23,6 @@ services:
     shm_size: 1gb
     tmpfs:
       - /tmp:size=512m
+
+volumes:
+  node-data:

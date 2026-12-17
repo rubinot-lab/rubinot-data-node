@@ -32,13 +32,43 @@ public IP.
 - A public IP address of its own. A residential connection is preferred; datacenter addresses are
   more likely to be challenged by Cloudflare.
 - No inbound ports, no port forwarding.
-- A node id and token from the server owner (below).
+- Either nothing more (when the server allows self-registration) or a node id and token from the
+  server owner (below). The server's `/nodes` page says which one applies.
 
-## Get a token
+## Joining a server
 
-Ask the owner of the server you want to help. They give you a node id, a token and the server URL.
-The token is shown to them once; keep it private, do not post it in issues, logs or screenshots.
-The server's `/nodes` page shows the exact commands for that server and its version.
+There are two ways in. The server's `/nodes` page shows the exact commands for that server, its
+version and the way it accepts nodes.
+
+### Self-registration
+
+Some servers turn on self-registration. Then leave `NODE_ID` and `NODE_TOKEN` empty: the first time
+the node starts it registers itself and gets an id and a token, which it saves in
+`node-credentials.json` (mode 0600) in its state folder, `NODE_STATE_DIR`: `/data` in the image
+(a volume in the compose file and in the `docker run` line), `./data` otherwise (for the systemd
+unit, `/var/lib/rubinot-data-node/data`). Restarts reuse it. Keep that folder: it is your node's
+identity. A file saved for another server is refused; remove it to register elsewhere.
+
+A new node starts in **probation**. In probation it does not answer anyone's request yet: the server
+sends it requests one of its own nodes has just answered and checks that the answers agree. Normal
+change between two fetches (players going online, a level gained) is tolerated. After enough
+matching checks over several hours the node is promoted and starts serving real requests; the
+server still checks a random share of its answers after that. A self-registered node serves public
+API data that carries no player values (news, events, polls and similar); character, guild,
+highscore and auction data, site pages and images stay with nodes the owner set up. Answers that differ only because the site changed
+its format between two fetches never count against a node.
+
+A node whose answers do not match, checked twice, is **banned**, together with its IP address, for
+some days: the
+server answers HTTP 403 with the code `node_banned`, and the node logs it and waits. The server
+accepts one registration per IP address per day and only so many new nodes at a time; when it
+refuses, the node logs why and tries again later on its own.
+
+### Get a token
+
+Otherwise, ask the owner of the server you want to help. They give you a node id, a token and the
+server URL. The token is shown to them once; keep it private, do not post it in issues, logs or
+screenshots.
 
 ## Quick start
 
@@ -48,6 +78,7 @@ Use the version the server runs (see "Versions" below); `<version>` is that tag,
 
 ```bash
 docker run -d --name rubinot-data-node --restart unless-stopped --memory 256m \
+  -v rubinot-data-node:/data \
   -e SERVER_URL=https://<server> \
   -e NODE_ID=<your-node-id> \
   -e NODE_TOKEN=<your-node-token> \
@@ -55,13 +86,14 @@ docker run -d --name rubinot-data-node --restart unless-stopped --memory 256m \
 docker logs -f rubinot-data-node
 ```
 
-To keep the token out of your shell history, put the variables in a file and pass
-`--env-file <file>` instead of `-e`.
+With self-registration, drop the `NODE_ID` and `NODE_TOKEN` lines. To keep a token out of your
+shell history, put the variables in a file and pass `--env-file <file>` instead of `-e`.
 
 ### docker compose
 
 Copy `docker-compose.yml` and `.env.example` from this repository into a folder (each release
-carries the same files, the second one as `env.example`), rename it to `.env`, fill it in, then:
+carries the same files, the second one as `env.example`), rename it to `.env`, fill it in (leave
+`NODE_ID` and `NODE_TOKEN` empty with self-registration), then:
 
 ```bash
 docker compose up -d
@@ -86,6 +118,7 @@ SERVER_URL=https://<server>
 NODE_ID=<your-node-id>
 NODE_TOKEN=<your-node-token>
 EOF
+# with self-registration, write only the SERVER_URL line
 sudo systemctl daemon-reload
 sudo systemctl enable --now rubinot-data-node
 journalctl -u rubinot-data-node -f
@@ -101,6 +134,7 @@ temp directory at start; if `/tmp` is mounted `noexec`, point `TMPDIR` at an exe
 ```bash
 tar xzf rubinot-data-node-darwin-arm64.tar.gz
 SERVER_URL=https://<server> NODE_ID=<your-node-id> NODE_TOKEN=<your-node-token> ./rubinot-data-node
+SERVER_URL=https://<server> ./rubinot-data-node      # with self-registration
 ```
 
 If macOS refuses to open it because it was downloaded with a browser, clear the quarantine flag
@@ -111,8 +145,10 @@ first: `xattr -d com.apple.quarantine rubinot-data-node`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `SERVER_URL` | required | The server's URL, from the owner. |
-| `NODE_ID` | required | Your node id, from the owner. |
-| `NODE_TOKEN` | required | Your token, from the owner. |
+| `NODE_ID` | | Your node id, from the owner. With self-registration: empty (the server picks one) or the id you would like. |
+| `NODE_TOKEN` | | Your token, from the owner. Empty: the node registers itself (self-registration only). |
+| `NODE_LABEL` | | Self-registration: a short name the owner sees, at most 60 characters. |
+| `NODE_STATE_DIR` | `./data`, `/data` in the image | Self-registration: where `node-credentials.json` is kept. |
 | `SOLVER` | `none` | `none`: no browser. `flaresolverr`: pass Cloudflare challenges with FlareSolverr (about 1 GB of RAM while solving). |
 | `FLARESOLVERR_URL` | | FlareSolverr's URL, only with `SOLVER=flaresolverr` (compose: `http://flaresolverr:8191`, started with `docker compose --profile solver up -d`). |
 | `NODE_PORT` | `3002` | Port of the local `/health`, `/readyz` and `/metrics` endpoints. |
@@ -141,7 +177,19 @@ waiting without doing work. Install the server's version and restart:
   shows the node id, the egress IP it learned, the solver mode, any 429 cooldown and any challenge
   backoff. `/readyz` answers 200 once the egress IP is known; the image's health check uses it.
 - `protocol mismatch` / HTTP 409: wrong version, see above.
-- `HTTP 401`: the id or token is wrong, or the token was revoked. Ask the owner.
+- `HTTP 401`: the id or token is wrong, or the token was revoked. Ask the owner. On a register
+  call it means the server does not accept self-registration: set `NODE_ID` and `NODE_TOKEN`. A
+  self-registered node whose saved token stops working (revoked, or removed because it never
+  connected) deletes `node-credentials.json` by itself, waits a minute and registers again, once;
+  if that is refused too it stops with a message. The server accepts one registration per address
+  per day.
+- `server refused to register this node`: the log line carries the code. `ip_already_registered`:
+  this address registered recently; reuse its saved credentials (keep the volume or state folder).
+  `registration_full`, `register_rate_limited`: the server takes no new nodes right now; the node
+  retries on its own. `ip_banned`: this address is banned.
+- `banned` (HTTP 403, `node_banned`): the server found answers from this node that did not match
+  its own. The node waits and asks again every few minutes; the ban ends on its own after some
+  days.
 - Challenge backoff: with `SOLVER=none`, when Cloudflare challenges your IP the server stops
   sending you work for 30 minutes, then for longer each time (up to 6 hours). This is expected on
   some datacenter addresses; the node retries by itself.
@@ -160,19 +208,24 @@ waiting without doing work. Install the server's version and restart:
   plus a short report: its egress IP, solver mode, whether it holds a Cloudflare clearance, and any
   cooldown.
 - It asks `https://www.cloudflare.com/cdn-cgi/trace` for its own public IP every 10 minutes.
-- It stores nothing on disk, except a Cloudflare clearance cookie in its working directory when
-  `SOLVER=flaresolverr` is used.
+- It stores nothing on disk, except its credentials in `node-credentials.json` when it registered
+  itself, and a Cloudflare clearance cookie in its working directory when `SOLVER=flaresolverr` is
+  used.
+- With self-registration the server keeps the IP address the node registered from, to enforce one
+  registration per address and to ban an address whose node sent wrong answers.
 
 ## Stop and remove
 
 ```bash
 docker rm -f rubinot-data-node                       # docker run
-docker compose down                                  # compose
+docker volume rm rubinot-data-node                   # docker run, its saved credentials
+docker compose down -v                               # compose, with its volume
 sudo systemctl disable --now rubinot-data-node       # binary
 sudo rm /usr/local/bin/rubinot-data-node /etc/rubinot-data-node.env /etc/systemd/system/rubinot-data-node.service
 ```
 
-When you stop for good, tell the owner so your token can be revoked.
+When you stop for good, tell the owner so your token can be revoked. A self-registered node needs
+nothing more: deleting its state folder or volume drops its credentials.
 
 ## Security
 
