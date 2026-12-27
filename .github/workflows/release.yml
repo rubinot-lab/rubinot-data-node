@@ -14,14 +14,14 @@ concurrency:
 
 env:
   NODE_IMAGE_REPO: ghcr.io/rubinot-lab/rubinot-data-node
-  TARGETS: linux-x64 linux-arm64 darwin-arm64
+  REQUIRED_TARGETS: linux-x64 linux-arm64
 
 jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Install oras 1.5.0 (oras-project/setup-oras v2.0.5)
@@ -44,7 +44,7 @@ jobs:
         working-directory: release
         run: |
           set -euo pipefail
-          for target in $TARGETS; do
+          for target in $REQUIRED_TARGETS; do
             grep -q " rubinot-data-node-${target}.tar.gz\$" SHA256SUMS
           done
           sha256sum -c SHA256SUMS
@@ -58,6 +58,8 @@ jobs:
           cp ../.env.example env.example
           cp ../systemd/rubinot-data-node.service rubinot-data-node.service
           sha256sum -- docker-compose.yml env.example rubinot-data-node.service >> SHA256SUMS
+          macos=""
+          if [ -f rubinot-data-node-darwin-arm64.tar.gz ]; then macos=", darwin-arm64"; fi
           gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${GITHUB_REF_NAME}" \
-            --notes "Egress node ${GITHUB_REF_NAME}. Image: \`${NODE_IMAGE_REPO}:${GITHUB_REF_NAME}\` (linux/amd64, linux/arm64). Binaries: linux-x64, linux-arm64 (glibc), darwin-arm64. Verify with \`sha256sum --ignore-missing -c SHA256SUMS\`. Setup: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}#readme" \
+            --notes "Egress node ${GITHUB_REF_NAME}. Image: \`${NODE_IMAGE_REPO}:${GITHUB_REF_NAME}\` (linux/amd64, linux/arm64). Binaries: linux-x64, linux-arm64 (glibc)${macos}. Verify with \`sha256sum --ignore-missing -c SHA256SUMS\`. Setup: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}#readme" \
             ./*.tar.gz SHA256SUMS docker-compose.yml env.example rubinot-data-node.service

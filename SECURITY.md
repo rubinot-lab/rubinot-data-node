@@ -5,6 +5,7 @@ through GitHub: open a [private security advisory](https://github.com/rubinot-la
 on this repository. Do not open a public issue for it.
 
 If your node token leaked, stop the node and ask the server owner to revoke the token; they can
-give you a new one.
+give you a new one. If the registration key leaked, tell the server owner so they can replace it; nodes
+that already registered keep working.
 
 Only the latest release is supported.
